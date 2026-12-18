@@ -188,9 +188,79 @@ void timing() {
     puts("PASS simulated clock at 24-240 FPS, conflicts, restoration and overspeed protection");
 }
 
+void checkRuntimeGuards(BYTE* image, const Runtime& rt) {
+    const auto host = reinterpret_cast<Address>(image);
+    auto* slots = reinterpret_cast<Address*>(image + rt.tableRva);
+    const char* reason = nullptr;
+    CHECK(!identify(host, L"unknown.exe", &reason) && std::strstr(reason, "executable"));
+    for (auto i : {78, 80, 81}) {
+        ++slots[i];
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "device table"));
+        --slots[i];
+    }
+    if (!rt.build.empty()) {
+        image[rt.buildRva] ^= 1;
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "build ID"));
+        image[rt.buildRva] ^= 1;
+    }
+    for (DWORD offset : {0ul, rt.waitSize / 2, rt.waitSize - 1}) {
+        image[rt.waitRva + offset] ^= 1;
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "fingerprint"));
+        image[rt.waitRva + offset] ^= 1;
+    }
+}
+
+void runtimeProfiles() {
+    for (const auto& rt : builds) {
+        auto* image = static_cast<BYTE*>(VirtualAlloc(nullptr, rt.imageSize, MEM_RESERVE, PAGE_NOACCESS));
+        CHECK(image && VirtualAlloc(image, 4096, MEM_COMMIT, PAGE_READWRITE));
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(image);
+        dos->e_magic = IMAGE_DOS_SIGNATURE;
+        dos->e_lfanew = 0x80;
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(image + dos->e_lfanew);
+        nt->Signature = IMAGE_NT_SIGNATURE;
+        nt->FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+        nt->FileHeader.TimeDateStamp = rt.stamp;
+        nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+        nt->OptionalHeader.SizeOfImage = rt.imageSize;
+        const auto host = reinterpret_cast<Address>(image);
+        const char* reason = nullptr;
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "unreadable"));
+        if (!rt.build.empty()) {
+            CHECK(VirtualAlloc(image + rt.buildRva, rt.build.size(), MEM_COMMIT, PAGE_READWRITE));
+            std::memcpy(image + rt.buildRva, rt.build.data(), rt.build.size());
+        }
+        CHECK(VirtualAlloc(image + rt.waitRva, rt.waitSize, MEM_COMMIT, PAGE_READWRITE));
+        CHECK(VirtualAlloc(image + rt.tableRva, 82 * sizeof(Address), MEM_COMMIT, PAGE_READWRITE));
+        auto* slots = reinterpret_cast<Address*>(image + rt.tableRva);
+        slots[78] = host + rt.intervalRva;
+        slots[80] = host + rt.waitRva;
+        slots[81] = host + rt.statsRva;
+        checkRuntimeGuards(image, rt);
+        // Even a matching marker and valid table cannot authorize synthetic code.
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "fingerprint"));
+        // Exercise positive selection in CI with a private copy of the profiles
+        // and the standard SHA-256 test vector for "abc".
+        auto fixtures = std::to_array(builds);
+        auto& current = fixtures[static_cast<size_t>(&rt - builds)];
+        current.waitSize = 3;
+        current.waitDigest = parseDigest("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        std::memcpy(image + rt.waitRva, "abc", 3);
+        CHECK(identify(host, rt.exe, &reason, fixtures) == &current && !reason);
+        CHECK(!identify(host, rt.exe, &reason) && std::strstr(reason, "fingerprint"));
+        ++nt->FileHeader.TimeDateStamp;
+        CHECK(!identify(host, rt.exe, &reason, fixtures) && std::strstr(reason, "timestamp"));
+        --nt->FileHeader.TimeDateStamp;
+        ++nt->OptionalHeader.SizeOfImage;
+        CHECK(!identify(host, rt.exe, &reason, fixtures) && std::strstr(reason, "image size"));
+        CHECK(VirtualFree(image, 0, MEM_RELEASE));
+    }
+    puts("PASS runtime profiles, build IDs, image faults, device entries and fingerprints");
+}
+
 // SEC_IMAGE_NO_EXECUTE maps PE sections in their normal layout without
 // loading dependencies or running any code from the runtime or title.
-void checkImage(const wchar_t* file, const Runtime* rt) {
+void checkImage(const wchar_t* file, bool game) {
     auto h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(h != INVALID_HANDLE_VALUE);
@@ -199,7 +269,7 @@ void checkImage(const wchar_t* file, const Runtime* rt) {
     auto* data = static_cast<const unsigned char*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
     CHECK(data);
     auto address = reinterpret_cast<Address>(data);
-    if (!rt) {
+    if (game) {
         CHECK(compatibleGame(address));
         // Make a private, sparse test fixture. Never alter the mapped file.
         auto* copy = static_cast<BYTE*>(VirtualAlloc(nullptr, gameSize, MEM_RESERVE, PAGE_NOACCESS));
@@ -228,11 +298,27 @@ void checkImage(const wchar_t* file, const Runtime* rt) {
     } else {
         const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(address);
         const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(address + dos->e_lfanew);
-        CHECK(nt->OptionalHeader.SizeOfImage == rt->imageSize);
-        auto* copy = static_cast<unsigned char*>(VirtualAlloc(nullptr, rt->imageSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-        CHECK(copy);
+        const Runtime* rt = nullptr;
+        const auto name = std::filesystem::path(file).filename().wstring();
+        for (const auto& candidate : builds) {
+            if (_wcsicmp(name.c_str(), candidate.exe.data()) == 0 &&
+                nt->FileHeader.TimeDateStamp == candidate.stamp &&
+                nt->OptionalHeader.SizeOfImage == candidate.imageSize) {
+                rt = &candidate;
+                break;
+            }
+        }
+        CHECK(rt);
+        auto* copy = static_cast<BYTE*>(VirtualAlloc(nullptr, rt->imageSize, MEM_RESERVE, PAGE_NOACCESS));
+        CHECK(copy && VirtualAlloc(copy, 4096, MEM_COMMIT, PAGE_READWRITE));
         std::memcpy(copy, data, 4096);
-        std::memcpy(copy + rt->buildRva, data + rt->buildRva, rt->build.size());
+        if (!rt->build.empty()) {
+            CHECK(VirtualAlloc(copy + rt->buildRva, rt->build.size(), MEM_COMMIT, PAGE_READWRITE));
+            std::memcpy(copy + rt->buildRva, data + rt->buildRva, rt->build.size());
+        }
+        CHECK(VirtualAlloc(copy + rt->waitRva, rt->waitSize, MEM_COMMIT, PAGE_READWRITE));
+        std::memcpy(copy + rt->waitRva, data + rt->waitRva, rt->waitSize);
+        CHECK(VirtualAlloc(copy + rt->tableRva, 82 * sizeof(Address), MEM_COMMIT, PAGE_READWRITE));
         const auto original = reinterpret_cast<const Address*>(address + rt->tableRva);
         auto* local = reinterpret_cast<Address*>(copy + rt->tableRva);
         auto base = nt->OptionalHeader.ImageBase;
@@ -240,13 +326,10 @@ void checkImage(const wchar_t* file, const Runtime* rt) {
         const auto relocated = reinterpret_cast<Address>(copy);
         for (auto i : {78, 80, 81}) local[i] = relocated + original[i] - base;
         const char* reason = nullptr;
-        CHECK(identify(relocated, rt->exe, &reason) == rt && !reason);
-        CHECK(!identify(relocated, L"unknown.exe"));
-        ++local[80];
-        CHECK(!identify(relocated, rt->exe, &reason) && std::strstr(reason, "device table"));
-        --local[80];
-        copy[rt->buildRva] ^= 1;
-        CHECK(!identify(relocated, rt->exe, &reason) && std::strstr(reason, "build ID"));
+        CHECK(identify(relocated, name, &reason) == rt && !reason);
+        checkRuntimeGuards(copy, *rt);
+        CHECK(identify(relocated, name, &reason) == rt && !reason);
+        std::printf("PASS runtime %s\n", rt->label);
         CHECK(VirtualFree(copy, 0, MEM_RELEASE));
     }
     UnmapViewOfFile(data);
@@ -257,10 +340,9 @@ void checkImage(const wchar_t* file, const Runtime* rt) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 4) {
-        checkImage(argv[1], nullptr);
-        checkImage(argv[2], &builds[0]);
-        checkImage(argv[3], &builds[1]);
+    if (argc >= 3) {
+        checkImage(argv[1], true);
+        for (int i = 2; i < argc; ++i) checkImage(argv[i], false);
     } else if (argc == 2) {
         wchar_t exe[MAX_PATH];
         CHECK(GetModuleFileNameW(nullptr, exe, MAX_PATH));
@@ -282,6 +364,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         CHECK(false);
     } else {
+        runtimeProfiles();
         policy();
         swaps();
         rotation();

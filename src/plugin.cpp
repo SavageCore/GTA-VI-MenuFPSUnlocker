@@ -123,7 +123,7 @@ DWORD WINAPI worker(void*) noexcept {
         log.line("Inactive: %s.", reason);
         return 0;
     }
-    log.line("Runtime %s", rt->build.data());
+    log.line("Runtime %s%s%s", rt->label, rt->build.empty() ? "" : " ", rt->build.data());
     HMODULE game = nullptr;
     for (unsigned attempt = 0; attempt < 1200 && !game; ++attempt) {
         if (!GetModuleHandleExW(0, gameName, &game)) Sleep(100);

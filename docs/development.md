@@ -4,7 +4,11 @@
 
 The C++20 plugin uses the static MSVC runtime and Windows system libraries. A worker thread handles initialization outside the loader lock. The plugin checks host metadata, build identity and the expected device functions before installing its callback.
 
-Version 0.1.2 checks the game module name, image headers and one SHA-256 digest calculated with Windows CNG. The digest covers 13 regions, including the timer initialization and update paths. The plugin reads them locally at startup and stores no reference instructions in the distribution. This checks only the layout the plugin depends on.
+The launcher can start a separate executable. The ASI checks that executable against the profiles in `src/profiles.hpp`. The filename, PE timestamp and image size identify a single candidate. A compile-time check rejects duplicate candidates and out-of-bounds ranges. The ASI verifies the build marker when available and checks the interval, wait and statistics entries in the device table. It also checks a SHA-256 digest of the runtime's frame wait function, including on forks that share a generic build ID. Any mismatch or unreadable image keeps the plugin inactive. The log names the matched runtime and version.
+
+The [compatibility table](../README.md#launcher-compatibility) lists the versions recognized by each mod release. Two SandyPascal packages use the same executable. The VODKA RDNA package contains two distinct executables. A frontend that starts an existing runtime needs no separate profile as long as it preserves the executable and loads the ASI.
+
+The plugin checks the game module name, image headers and one SHA-256 digest calculated with Windows CNG. The digest covers 13 regions, including the timer initialization and update paths. The plugin reads them locally at startup and stores no reference instructions in the distribution. This checks only the layout the plugin depends on.
 
 ## Frame handling
 
@@ -26,11 +30,13 @@ One resident copy handles requests during optional ViceHook reloads. Each load r
 
 ## Validation
 
-The default tests use synthetic UI states, simulated waits, a private callback table and an unsupported test host. They require no game or third-party files. Coverage includes 50 menu cycles, 100,000 map waits and 100 callback installation and restoration cycles.
+The default tests use synthetic UI states, simulated waits, a private callback table and an unsupported test host. They require no game or third-party files. Coverage includes 50 menu cycles, 100,000 map waits and 100 callback installation and restoration cycles. Each profile is tested for correct selection with a synthetic digest and rejection of changed image headers, unreadable memory, mismatched build markers where present, changes to each device entry and changes to the frame wait function.
 
 Timing tests model 24–240 FPS, conflicting writes, restoration and the speed guard. A test-only loader exercises the compiled ASI with repeated callbacks and temporary modules on an unsupported host. It checks notifications and registration without loading the game. Never install the files under `loader-tests`. The Windows workflow builds and tests both variants without publishing artifacts.
 
-Additional local checks use read-only, non-executable mappings. The layout test makes a private memory copy of just the regions it checks. It verifies that a missing region or a change to any individual input byte prevents activation. Never attach local images, memory dumps or full logs to test reports.
+For additional local checks, run `menu_tests.exe` with the game image path followed by one or more runtime executable paths in any order. Keep the original runtime filenames. The tests use read-only, non-executable mappings. The layout test makes a private memory copy of just the regions it checks. It verifies that a missing game region or a change to any individual byte of the game digest input prevents activation. The runtime test checks the relocated device table and the actual wait digest, then changes bytes at the start, middle and end of the function to verify rejection.
+
+Before adding another profile, confirm ASI loading, the game module identity, the wait interface, zero-timeout behavior and token handling for that exact build. Check the function range for relocations before calculating the digest. A successful offline check verifies the executable layout. Record live menu frame times, clock behavior and gameplay restoration separately. Never attach local images, memory dumps or full logs to test reports.
 
 ## Acknowledgments
 

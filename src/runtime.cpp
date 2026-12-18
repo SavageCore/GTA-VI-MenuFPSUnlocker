@@ -28,22 +28,24 @@ constexpr DWORD inputSize() noexcept {
 }
 static_assert(inputSize() == 349);
 
+bool digestMatches(BYTE* input, DWORD length, const Digest& expected) noexcept {
+    Digest digest{};
+    const auto status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, input, length,
+                                   digest.data(), static_cast<ULONG>(digest.size()));
+    return status == 0 && digest == expected;
+}
+
 bool matchesLayout(Address image) noexcept {
     // SHA-256 of all ranges concatenated in declaration order. Run only at
     // startup. A missing provider or unreadable image must never enable a hook.
-    constexpr BYTE expected[] = {
-        0xd3, 0x72, 0xcc, 0xfe, 0x12, 0xeb, 0xa2, 0x39, 0x79, 0x8c, 0x29, 0xfc, 0xf6, 0x88, 0x02, 0x12,
-        0x24, 0xfd, 0x85, 0x9f, 0x29, 0xfa, 0x03, 0x8b, 0x83, 0xe1, 0x66, 0x41, 0x20, 0xa2, 0xea, 0x1f
-    };
-    BYTE input[inputSize()], digest[sizeof(expected)]{};
+    constexpr auto expected = parseDigest("d372ccfe12eba239798c29fcf688021224fd859f29fa038b83e1664120a2ea1f");
+    BYTE input[inputSize()];
     DWORD offset = 0;
     for (auto range : checkRanges) {
         std::memcpy(input + offset, reinterpret_cast<const void*>(image + range.rva), range.length);
         offset += range.length;
     }
-    const auto status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, input, sizeof(input),
-                                   digest, sizeof(digest));
-    return status == 0 && std::memcmp(digest, expected, sizeof(expected)) == 0;
+    return digestMatches(input, sizeof(input), expected);
 }
 
 // A wrapper's virtual accessor returns its embedded context at +0x18. Never
@@ -64,33 +66,53 @@ int lookup(Address game, const volatile Entry* table, unsigned count, DWORD id) 
     const int value = at<unsigned char>(p + 0x18 + 0x22);
     return table[lo].wrapper == p && table[lo].key == id ? value : -1;
 }
-} // namespace
 
-const Runtime* identify(Address host, std::wstring_view name, const char** reason) noexcept {
-    const char* issue = "unsupported runtime executable";
-    for (const Runtime& r : builds) {
+const Runtime* findRuntime(Address host, std::wstring_view name, const char*& issue,
+                           std::span<const Runtime> profiles) noexcept {
+    issue = "unsupported runtime executable";
+    for (const Runtime& r : profiles) {
         if (name.size() != r.exe.size() ||
             _wcsnicmp(name.data(), r.exe.data(), name.size()) != 0) continue;
-        if (!matches(host, r.stamp, r.imageSize)) {
-            issue = "unsupported runtime timestamp or image size";
-            continue;
-        }
+        issue = "unsupported runtime timestamp or image size";
+        if (!matches(host, r.stamp, r.imageSize)) continue;
+        // The name and PE metadata select a unique candidate. Verify its
+        // build marker (when present), table and frame wait before attaching.
         const auto table = host + r.tableRva;
-        if (std::memcmp(reinterpret_cast<const void*>(host + r.buildRva), r.build.data(), r.build.size())) {
+        if (!r.build.empty() &&
+            std::memcmp(reinterpret_cast<const void*>(host + r.buildRva), r.build.data(), r.build.size())) {
             issue = "unsupported runtime build ID";
-            continue;
+            return nullptr;
         }
         if (at<Address>(table + 78 * 8) != host + r.intervalRva ||
-            at<Address>(table + 80 * 8) != host + r.waitRva ||
+            at<Address>(table + waitSlot * 8) != host + r.waitRva ||
             at<Address>(table + 81 * 8) != host + r.statsRva) {
             issue = "device table changed, check for conflicting plugins";
-            break;
+            return nullptr;
         }
-        if (reason) *reason = nullptr;
+        if (!digestMatches(reinterpret_cast<BYTE*>(host + r.waitRva), r.waitSize, r.waitDigest)) {
+            issue = "runtime frame wait fingerprint mismatch";
+            return nullptr;
+        }
+        issue = nullptr;
         return &r;
     }
-    if (reason) *reason = issue;
     return nullptr;
+}
+} // namespace
+
+const Runtime* identify(Address host, std::wstring_view name, const char** reason,
+                        std::span<const Runtime> profiles) noexcept {
+    const char* issue = nullptr;
+    __try {
+        const Runtime* rt = findRuntime(host, name, issue, profiles);
+        if (reason) *reason = issue;
+        return rt;
+    } __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+               GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+               EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        if (reason) *reason = "unreadable runtime image";
+        return nullptr;
+    }
 }
 
 bool compatibleGame(Address image) noexcept {

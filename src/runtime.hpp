@@ -1,8 +1,10 @@
 #pragma once
+#include "profiles.hpp"
 #include <Windows.h>
 #include <bit>
 #include <cstdint>
 #include <cstddef>
+#include <span>
 #include <string_view>
 
 #if !defined(_M_X64)
@@ -13,23 +15,6 @@ namespace menu {
 using Address = std::uintptr_t;
 using Wait = HRESULT (WINAPI*)(void*, UINT, UINT, const void*, UINT, std::uint64_t*);
 
-struct Runtime {
-    std::wstring_view exe;
-    std::string_view build;
-    DWORD stamp;
-    DWORD imageSize;
-    DWORD buildRva;
-    DWORD tableRva;
-    DWORD intervalRva;
-    DWORD waitRva;
-    DWORD statsRva;
-};
-inline constexpr Runtime builds[] = {
-    {L"tequila.exe", "TEQUILA-BUILD-ID:9948c3aeb4d5-20261216220514;",
-     1797459694, 0x2bfb000, 0xed27cf, 0x1281518, 0x3a03b0, 0x3a06c0, 0x3a3430},
-    {L"vodka.exe", "VODKA-BUILD-ID:6a4f304a73eb-20261217013752;",
-     1797472561, 0x4c31000, 0x10daebf, 0x146d498, 0xc40e40, 0x537800, 0x211020},
-};
 inline constexpr wchar_t gameName[] = L"larp-image-b99f876b74d4a77f.dll";
 inline constexpr DWORD gameStamp = 1794606036, gameSize = 0xb06d000;
 inline constexpr DWORD registry = 0x999abd8, appAccessor = 0x4df8430;
@@ -91,7 +76,8 @@ struct Snapshot {
     int pause = -1, map = -1;
 };
 
-const Runtime* identify(Address host, std::wstring_view name, const char** reason = nullptr) noexcept;
+const Runtime* identify(Address host, std::wstring_view name, const char** reason = nullptr,
+                        std::span<const Runtime> profiles = builds) noexcept;
 bool compatibleGame(Address image) noexcept;
 Snapshot sample(Address game) noexcept;
 Snapshot inspect(Address game, const volatile Entry* entries, unsigned count) noexcept;

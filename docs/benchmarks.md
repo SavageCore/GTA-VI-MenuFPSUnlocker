@@ -1,5 +1,20 @@
 # Menu and map performance
 
+## 0.1.3 compatibility check on Tequila 0.4.0
+
+The live measurements below used the first 0.1.3 build for Tequila 0.4.0. The expanded build adds runtime profiles and checks the frame wait fingerprint at startup. It passed offline checks on all 34 distinct runtime builds. The frame pacing and animation timing logic is unchanged.
+
+The direct loader started v0.1.3 on game build 1.0.2.1 with automatic pacing and DLSS 4× configured for gameplay. With the previous plugin, the same runtime loaded the ASI but the plugin rejected the changed runtime layout.
+
+The first pause menu visit lasted 1.5 seconds and showed 69.33 native FPS. This was a brief transition into the map. For each map visit, the table uses the first six full samples after the opening window. The plugin counts frames and flip waits at different points in each frame, so their totals can differ by one.
+
+| Map entry | Wall time | Timer | Native frames | Native FPS | Clock ratio | Converted flip waits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| From pause | 12.110 s | 12.101 s | 797 | 65.81 | 0.9993× | 796 of 796 |
+| Direct | 12.109 s | 12.099 s | 764 | 63.09 | 0.9992× | 764 of 764 |
+
+Tequila independently logged 67.5 and 62.4 FPS in the two five-second windows fully inside the first map visit. Frame generation paused on map entry. After leaving the map, the first two full 15-second samples recorded **zero converted waits** across 716 flips. Tequila reported 4× presentation again. These measurements cover frame pacing and the shared timer. They do not measure controller latency or individual animation speeds.
+
 ## 0.1.2 timing check on Tequila
 
 The first timing build ran on Tequila 0.3.0 with the direct loader, automatic frame pacing and DLSS 4× configured for gameplay. On the full-screen map, the overlay showed 101 FPS, 9.9 ms and 1× frame generation. The first 60 complete two-second samples after discarding the opening window contained 12,025 frames over 121.063 seconds, averaging **99.33 native FPS**. All 12,025 flip waits were converted.
@@ -25,7 +40,7 @@ The live test used Tequila 0.3.0 with direct ASI loading, build 1.0.2.1, an RTX 
 
 The [plugin samples](plugin-samples.csv) contain complete windows grouped by visit. Divide total frames by total elapsed seconds to reproduce the weighted averages. All three pause visits combined averaged **55.54 native FPS**. The map ranged from 57.54 to 71.43 FPS across two-second windows. The [runtime samples](runtime-samples.csv) independently averaged 65.80 native FPS on the map.
 
-The runtime reported that 4× presentation resumed after leaving the menu. Physical display FPS, input latency, animation cadence and individual generated frames were not captured externally. Other runtime builds, ViceHook reloads, all individual tabs, direct map entry, phone, cutscenes and frame generation disabled still need live testing.
+The runtime reported that 4× presentation resumed after leaving the menu. Physical display FPS, input latency, animation cadence and individual generated frames were not captured externally. This initial test did not cover other runtime builds, ViceHook reloads, every individual tab, direct map entry, phone, cutscenes or frame generation disabled.
 
 ## Repeat the comparison
 
