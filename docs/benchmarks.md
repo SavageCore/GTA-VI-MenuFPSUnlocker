@@ -1,6 +1,18 @@
 # Menu and map performance
 
-These measurements come from **plugin 0.1.0**. Version 0.1.1 passed offline compatibility and behavior tests. It has not been benchmarked in a live session.
+## 0.1.2 timing check on Tequila
+
+The first timing build ran on Tequila 0.3.0 with the direct loader, automatic frame pacing and DLSS 4× configured for gameplay. On the full-screen map, the overlay showed 101 FPS, 9.9 ms and 1× frame generation. The first 60 complete two-second samples after discarding the opening window contained 12,025 frames over 121.063 seconds, averaging **99.33 native FPS**. All 12,025 flip waits were converted.
+
+The playtester reported normal controller movement and animation speed at the higher frame rate. Two independent read-only checks of the continuous engine timer measured 3,003 ms over roughly 3 seconds (306 frames) and 5,001 ms over roughly 5 seconds (499 frames).
+
+The original diagnostic counter stopped advancing when the game paused. The release build uses the continuous timer for reporting and the speed guard. It passed offline tests after that correction. The live figures above came from the first timing build.
+
+## 0.1.1 live check
+
+On the published Windows build, the first two full map visits averaged 60.14 and 52.81 native FPS over stable samples. The first pause visit averaged 67.88 FPS. The original build did not record timer speed. The scenes and workloads differed between runs, so these numbers cannot establish a performance gain for 0.1.2.
+
+## 0.1.0 baseline and initial results
 
 | Screen or reference | Sample | Native FPS | Mean frame time | Converted flip waits |
 | --- | ---: | ---: | ---: | ---: |

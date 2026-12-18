@@ -1,5 +1,6 @@
 #pragma once
 #include <Windows.h>
+#include <bit>
 #include <cstdint>
 #include <cstddef>
 #include <string_view>
@@ -41,7 +42,9 @@ inline constexpr unsigned waitSlot = 80;
 struct CheckRange { DWORD rva, length; };
 inline constexpr CheckRange checkRanges[] = {
     {0x4ec8b50, 8}, {0x4ec8a96, 6}, {0x4ec8ac6, 6}, {appAccessor, 5},
-    {0x4e236f0, 7}, {flipReturn - 6, 6}, {pollReturn - 6, 6}, {originReturn - 6, 6}
+    {0x4e236f0, 7}, {flipReturn - 6, 6}, {pollReturn - 6, 6}, {originReturn - 6, 6},
+    // Display setting, elapsed-time clamp, initialization, unscaled timer and secondary clamp.
+    {0x22435d9, 25}, {0x2226040, 115}, {0x2226190, 25}, {0x22268c9, 23}, {0x2226833, 111}
 };
 
 struct Entry {
@@ -50,12 +53,45 @@ struct Entry {
 };
 static_assert(sizeof(Entry) == 16);
 enum class Screen : unsigned { unknown, other, pause, map };
+constexpr bool inMenu(Screen screen) noexcept {
+    return screen == Screen::pause || screen == Screen::map;
+}
+
+// The game already measures real elapsed time. Its display-rate minimum
+// can make a short frame advance the timer by a full 1/30 second.
+struct TimerFields {
+    volatile LONG* minimum;
+    const volatile LONG* lowerBound;
+    const volatile BYTE* useMinimum;
+    const volatile DWORD* milliseconds;
+};
+TimerFields timerFields(Address game) noexcept;
+bool timerAccessible(TimerFields timer) noexcept;
+
+class MenuClock {
+    LONG previous_ = 0;
+    bool conflict_ = false;
+public:
+    static constexpr LONG elapsedFloor = std::bit_cast<LONG>(1.0f / 3000.0f);
+    bool enter(TimerFields timer) noexcept;
+    void leave(TimerFields timer) noexcept;
+};
+
+struct ClockWatch {
+    unsigned consecutive = 0;
+    bool tooFast(bool stableMenu, ULONGLONG elapsed, DWORD timerMs) noexcept {
+        const bool fast = stableMenu && elapsed >= 1900 &&
+            static_cast<ULONGLONG>(timerMs) * 100 > elapsed * 115;
+        consecutive = fast ? consecutive + 1 : 0;
+        return consecutive >= 2;
+    }
+};
 struct Snapshot {
     Screen screen = Screen::unknown;
     int pause = -1, map = -1;
 };
 
-const Runtime* identify(Address host, std::wstring_view name) noexcept;
+const Runtime* identify(Address host, std::wstring_view name, const char** reason = nullptr) noexcept;
 bool compatibleGame(Address image) noexcept;
 Snapshot sample(Address game) noexcept;
 Snapshot inspect(Address game, const volatile Entry* entries, unsigned count) noexcept;
@@ -64,7 +100,7 @@ bool replace(Wait* slot, Wait expected, Wait next) noexcept;
 enum class Action { original, flip, origin };
 constexpr Action decide(Screen screen, bool observe, Address returnRva, UINT kind,
                         UINT timeout, const void* list, UINT flags, const std::uint64_t* token) noexcept {
-    if (observe || (screen != Screen::pause && screen != Screen::map) ||
+    if (observe || !inMenu(screen) ||
         timeout != INFINITE || list || flags != 0 || !token) return Action::original;
     if (kind == 2 && returnRva == flipReturn) return Action::flip;
     if (kind == 0 && returnRva == originReturn) return Action::origin;

@@ -1,7 +1,9 @@
 #include "runtime.hpp"
+#include "log.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -115,6 +117,77 @@ void swaps() {
     puts("PASS 100 slot install/restore cycles, conflict detection and protection restore");
 }
 
+void rotation() {
+    namespace fs = std::filesystem;
+    auto file = fs::temp_directory_path() / (L"menu-test-" + std::to_wstring(GetCurrentProcessId()) + L".log");
+    const fs::path archive = file.wstring() + L".1";
+    CHECK(!fs::exists(file) && !fs::exists(archive));
+    {
+        DiagnosticLog log(file.c_str(), "observe", 512);
+        log.start();
+        for (int i = 0; i < 80; ++i) log.line("sample %d", i);
+    }
+    for (const auto& f : {file, archive}) {
+        std::ifstream input(f);
+        std::string first;
+        CHECK(std::getline(input, first));
+        CHECK(first.find("Starting MenuFPSUnlocker v" MENU_FPS_VERSION " mode=observe") != std::string::npos);
+        CHECK(fs::file_size(f) < 600);
+    }
+    fs::remove(file);
+    fs::remove(archive);
+    puts("PASS rolling diagnostic log, version and mode");
+}
+
+void timing() {
+    LONG minimum = 0, lower = MenuClock::elapsedFloor;
+    BYTE policyFlag = 1;
+    DWORD ticks = 0;
+    const TimerFields fields{&minimum, &lower, &policyFlag, &ticks};
+    MenuClock clock;
+    for (float cap : {20.f, 30.f, 40.f, 60.f}) {
+        const auto initial = std::bit_cast<LONG>(1.f / cap);
+        minimum = initial;
+        for (int fps : {24, 30, 45, 60, 75, 120, 144, 240}) {
+            double elapsed = 0;
+            for (int k = 0; k < fps; ++k) {
+                CHECK(clock.enter(fields));
+                const float dt = 1.f / static_cast<float>(fps);
+                elapsed += (std::max)(std::bit_cast<float>(minimum), dt);
+            }
+            CHECK(std::abs(elapsed - 1.) < 0.00001);
+            clock.leave(fields);
+            CHECK(minimum == initial);
+        }
+    }
+    minimum = std::bit_cast<LONG>(1.f / 30.f);
+    CHECK(clock.enter(fields));
+    const LONG replacement = std::bit_cast<LONG>(1.f / 60.f);
+    minimum = replacement;
+    CHECK(!clock.enter(fields) && !clock.enter(fields));
+    clock.leave(fields);
+    CHECK(minimum == replacement);
+    lower = 0;
+    CHECK(!clock.enter(fields) && minimum == replacement);
+    clock.leave(fields);
+    lower = MenuClock::elapsedFloor;
+    policyFlag = 0;
+    CHECK(clock.enter(fields) && minimum == replacement);
+    clock.leave(fields);
+    policyFlag = 1;
+    minimum = 0;
+    CHECK(!clock.enter(fields) && minimum == 0);
+
+    ClockWatch watch;
+    CHECK(!watch.tooFast(true, 2000, 2300));
+    CHECK(!watch.tooFast(true, 2000, 4000));
+    CHECK(!watch.tooFast(false, 2000, 4000));
+    CHECK(!watch.tooFast(true, 100, 800));
+    CHECK(!watch.tooFast(true, 2000, 4000));
+    CHECK(watch.tooFast(true, 2000, 4000));
+    puts("PASS simulated clock at 24-240 FPS, conflicts, restoration and overspeed protection");
+}
+
 // SEC_IMAGE_NO_EXECUTE maps PE sections in their normal layout without
 // loading dependencies or running any code from the runtime or title.
 void checkImage(const wchar_t* file, const Runtime* rt) {
@@ -166,13 +239,14 @@ void checkImage(const wchar_t* file, const Runtime* rt) {
         if (original[80] == address + rt->waitRva) base = address;
         const auto relocated = reinterpret_cast<Address>(copy);
         for (auto i : {78, 80, 81}) local[i] = relocated + original[i] - base;
-        CHECK(identify(relocated, rt->exe) == rt);
+        const char* reason = nullptr;
+        CHECK(identify(relocated, rt->exe, &reason) == rt && !reason);
         CHECK(!identify(relocated, L"unknown.exe"));
         ++local[80];
-        CHECK(!identify(relocated, rt->exe));
+        CHECK(!identify(relocated, rt->exe, &reason) && std::strstr(reason, "device table"));
         --local[80];
         copy[rt->buildRva] ^= 1;
-        CHECK(!identify(relocated, rt->exe));
+        CHECK(!identify(relocated, rt->exe, &reason) && std::strstr(reason, "build ID"));
         CHECK(VirtualFree(copy, 0, MEM_RELEASE));
     }
     UnmapViewOfFile(data);
@@ -198,9 +272,11 @@ int wmain(int argc, wchar_t** argv) {
             std::ifstream in(log);
             std::string line;
             in.seekg(static_cast<std::streamoff>(before));
-            if (std::getline(in, line) && line.find("Inactive: unsupported runtime") != std::string::npos) {
-                puts("PASS unsupported process, real ASI loaded and inactive");
-                return 0;
+            while (std::getline(in, line)) {
+                if (line.find("Inactive: unsupported runtime") != std::string::npos) {
+                    puts("PASS unsupported process, real ASI loaded and inactive");
+                    return 0;
+                }
             }
             Sleep(20);
         }
@@ -208,5 +284,7 @@ int wmain(int argc, wchar_t** argv) {
     } else {
         policy();
         swaps();
+        rotation();
+        timing();
     }
 }

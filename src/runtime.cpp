@@ -26,14 +26,14 @@ constexpr DWORD inputSize() noexcept {
     }
     return total;
 }
-static_assert(inputSize() == 50);
+static_assert(inputSize() == 349);
 
 bool matchesLayout(Address image) noexcept {
     // SHA-256 of all ranges concatenated in declaration order. Run only at
     // startup. A missing provider or unreadable image must never enable a hook.
     constexpr BYTE expected[] = {
-        0xc6, 0xc7, 0xf6, 0xca, 0x52, 0x92, 0xfc, 0xe5, 0x18, 0x0f, 0xa2, 0x1e, 0x92, 0x8d, 0xc0, 0x74,
-        0xa2, 0x85, 0x70, 0xa6, 0xac, 0x65, 0xac, 0x8c, 0x7c, 0xd4, 0x8d, 0x90, 0x3a, 0xa5, 0xb8, 0x17
+        0xd3, 0x72, 0xcc, 0xfe, 0x12, 0xeb, 0xa2, 0x39, 0x79, 0x8c, 0x29, 0xfc, 0xf6, 0x88, 0x02, 0x12,
+        0x24, 0xfd, 0x85, 0x9f, 0x29, 0xfa, 0x03, 0x8b, 0x83, 0xe1, 0x66, 0x41, 0x20, 0xa2, 0xea, 0x1f
     };
     BYTE input[inputSize()], digest[sizeof(expected)]{};
     DWORD offset = 0;
@@ -66,18 +66,30 @@ int lookup(Address game, const volatile Entry* table, unsigned count, DWORD id) 
 }
 } // namespace
 
-const Runtime* identify(Address host, std::wstring_view name) noexcept {
+const Runtime* identify(Address host, std::wstring_view name, const char** reason) noexcept {
+    const char* issue = "unsupported runtime executable";
     for (const Runtime& r : builds) {
         if (name.size() != r.exe.size() ||
-            _wcsnicmp(name.data(), r.exe.data(), name.size()) != 0 ||
-            !matches(host, r.stamp, r.imageSize)) continue;
+            _wcsnicmp(name.data(), r.exe.data(), name.size()) != 0) continue;
+        if (!matches(host, r.stamp, r.imageSize)) {
+            issue = "unsupported runtime timestamp or image size";
+            continue;
+        }
         const auto table = host + r.tableRva;
-        if (std::memcmp(reinterpret_cast<const void*>(host + r.buildRva), r.build.data(), r.build.size()) ||
-            at<Address>(table + 78 * 8) != host + r.intervalRva ||
+        if (std::memcmp(reinterpret_cast<const void*>(host + r.buildRva), r.build.data(), r.build.size())) {
+            issue = "unsupported runtime build ID";
+            continue;
+        }
+        if (at<Address>(table + 78 * 8) != host + r.intervalRva ||
             at<Address>(table + 80 * 8) != host + r.waitRva ||
-            at<Address>(table + 81 * 8) != host + r.statsRva) return nullptr;
+            at<Address>(table + 81 * 8) != host + r.statsRva) {
+            issue = "device table changed, check for conflicting plugins";
+            break;
+        }
+        if (reason) *reason = nullptr;
         return &r;
     }
+    if (reason) *reason = issue;
     return nullptr;
 }
 
@@ -89,6 +101,59 @@ bool compatibleGame(Address image) noexcept {
                EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
         return false;
     }
+}
+
+TimerFields timerFields(Address game) noexcept {
+    return {reinterpret_cast<volatile LONG*>(game + 0x6849844),
+            reinterpret_cast<const volatile LONG*>(game + 0x6847660),
+            reinterpret_cast<const volatile BYTE*>(game + 0x7453cc0),
+            // This unscaled timer still ticks in pause/map and uses the
+            // same minimum-step clamp. Gameplay-only timers freeze there.
+            reinterpret_cast<const volatile DWORD*>(game + 0xa958380)};
+}
+
+bool timerAccessible(TimerFields timer) noexcept {
+    for (const volatile void* field : {static_cast<const volatile void*>(timer.minimum),
+                                      static_cast<const volatile void*>(timer.lowerBound),
+                                      static_cast<const volatile void*>(timer.useMinimum),
+                                      static_cast<const volatile void*>(timer.milliseconds)}) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(const_cast<const void*>(field), &info, sizeof(info)) ||
+            info.State != MEM_COMMIT || (info.Protect != PAGE_READWRITE && info.Protect != PAGE_WRITECOPY))
+            return false;
+    }
+    return true;
+}
+
+void MenuClock::leave(TimerFields timer) noexcept {
+    // Never overwrite a newer value from a settings apply or another plugin.
+    if (previous_) InterlockedCompareExchange(timer.minimum, previous_, elapsedFloor);
+    previous_ = 0;
+    conflict_ = false;
+}
+
+bool MenuClock::enter(TimerFields timer) noexcept {
+    if (conflict_) return false;
+    const LONG value = *timer.minimum;
+    const BYTE policy = *timer.useMinimum;
+    if (*timer.lowerBound == elapsedFloor && policy <= 1) {
+        if (previous_) {
+            if (value == elapsedFloor) return true;
+        } else if (policy == 0) {
+            return true; // The timer already uses only the engine's lower bound.
+        } else {
+            for (float fps : {20.f, 30.f, 40.f, 60.f}) {
+                if (value == std::bit_cast<LONG>(1.f / fps) &&
+                    InterlockedCompareExchange(timer.minimum, elapsedFloor, value) == value) {
+                    previous_ = value;
+                    return true;
+                }
+            }
+        }
+    }
+    leave(timer);
+    conflict_ = true;
+    return false;
 }
 
 Snapshot inspect(Address game, const volatile Entry* entries, unsigned count) noexcept {
@@ -115,7 +180,8 @@ Snapshot sample(Address game) noexcept {
         if (at<Address>(game + registry) != manager || at<Address>(manager + 0x20) != entries ||
             at<unsigned short>(manager + 0x28) != count) return {};
         return result;
-    } __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ?
+    } __except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
+               GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
                    EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
         return {};
     }
