@@ -36,6 +36,9 @@ struct Runtime {
 // One entry per distinct Windows x64 runtime. Some forks share a generic
 // "dev" ID or have no ID. Every entry requires its own wait function hash.
 inline constexpr Runtime builds[] = {
+    {"Tequila 0.4.3", L"tequila.exe", "TEQUILA-BUILD-ID:7c09631b53d2-20261219032034;",
+     1797650803, 0x333a000, 0x126c617, 0x17d9d40, 0x42c450, 0x42c760, 0x4308e0, 0x3e8a,
+     parseDigest("98b45d4ec84670dfa9e8d89a7f7f8097b36e428d111ae0c111c0335cdbfef403")},
     {"Tequila 0.4.0", L"tequila.exe", "TEQUILA-BUILD-ID:16ffc3acaeee-20261218181506;",
      1797618129, 0x3335000, 0x1268477, 0x17d5908, 0x42c690, 0x42c9a0, 0x430b20, 0x3e8a,
      parseDigest("533de0abf7d93ce787225a99a6351cd0f5b2fa362b7773a449e94112936c7604")},
