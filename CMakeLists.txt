@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MenuFPSUnlocker VERSION 0.1.3 LANGUAGES CXX)
+project(MenuFPSUnlocker VERSION 0.1.4 LANGUAGES CXX)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Use a Windows x64 MSVC toolchain")
 endif()
@@ -12,10 +12,38 @@ add_compile_options(/W4 /WX /utf-8 /permissive- /guard:cf)
 add_link_options(/guard:cf /DYNAMICBASE /NXCOMPAT)
 
 option(MENU_FPS_OBSERVE_ONLY "Log UI and timing without changing waits" OFF)
+option(MENU_FPS_AUTO_UPDATE "Check GitHub Releases on startup in unlock builds" ON)
 add_library(MenuFPSUnlocker SHARED src/plugin.cpp src/runtime.cpp)
 target_link_libraries(MenuFPSUnlocker PRIVATE bcrypt)
 set_target_properties(MenuFPSUnlocker PROPERTIES SUFFIX ".asi")
 target_compile_definitions(MenuFPSUnlocker PRIVATE OBSERVE_ONLY=$<BOOL:${MENU_FPS_OBSERVE_ONLY}>)
+if(MENU_FPS_AUTO_UPDATE AND NOT MENU_FPS_OBSERVE_ONLY)
+  enable_language(C)
+  include(FetchContent)
+  FetchContent_Declare(miniz
+    URL https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip
+    URL_HASH SHA256=f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(miniz)
+  enable_language(RC)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/notices.rc" "101 RCDATA \"${miniz_SOURCE_DIR}/LICENSE\"\n")
+  target_sources(MenuFPSUnlocker PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/notices.rc")
+  add_library(menu_zip STATIC "${miniz_SOURCE_DIR}/miniz.c")
+  set_target_properties(menu_zip PROPERTIES COMPILE_OPTIONS "/W0;/guard:cf")
+  target_include_directories(menu_zip SYSTEM PUBLIC "${miniz_SOURCE_DIR}")
+  target_compile_definitions(menu_zip PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME
+    MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+  add_library(menu_update STATIC src/update.cpp src/github.cpp)
+  target_include_directories(menu_update PUBLIC src)
+  target_link_libraries(menu_update PRIVATE menu_zip winhttp windowsapp bcrypt)
+  target_compile_definitions(MenuFPSUnlocker PRIVATE MENU_FPS_AUTO_UPDATE)
+  target_link_libraries(MenuFPSUnlocker PRIVATE menu_update)
+  add_custom_target(package_update
+    COMMAND "${CMAKE_COMMAND}" "-DPLUGIN=$<TARGET_FILE:MenuFPSUnlocker>" "-DTAG=v${PROJECT_VERSION}"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/packages/$<CONFIG>"
+            "-DMINIZ_LICENSE=${miniz_SOURCE_DIR}/LICENSE" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/package.cmake"
+    DEPENDS MenuFPSUnlocker VERBATIM)
+endif()
 include(CTest)
 if(BUILD_TESTING)
   add_executable(menu_tests tests/tests.cpp src/runtime.cpp)
@@ -31,6 +59,13 @@ if(BUILD_TESTING)
   set_target_properties(mock_vicehook reload_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "loader-tests")
   add_test(NAME reload_lifecycle COMMAND reload_tests "$<TARGET_FILE:MenuFPSUnlocker>")
   find_program(POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
+  if(TARGET menu_update)
+    add_executable(update_tests tests/update.cpp)
+    target_link_libraries(update_tests PRIVATE menu_update windowsapp)
+    add_test(NAME github_update COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -NonInteractive
+             -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/update.tests.ps1"
+             -Plugin "$<TARGET_FILE:MenuFPSUnlocker>" -Tests "$<TARGET_FILE:update_tests>")
+  endif()
   add_test(NAME log_summary COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -NonInteractive
            -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/measure.tests.ps1")
 endif()

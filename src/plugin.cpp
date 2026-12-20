@@ -1,5 +1,8 @@
 #include "runtime.hpp"
 #include "log.hpp"
+#ifdef MENU_FPS_AUTO_UPDATE
+#include "update.hpp"
+#endif
 #include <atomic>
 #include <intrin.h>
 #include <iterator>
@@ -117,6 +120,15 @@ DWORD WINAPI worker(void*) noexcept {
     const auto host = reinterpret_cast<Address>(GetModuleHandleW(nullptr));
     DiagnosticLog log(logPath, observeOnly ? "observe" : "unlock");
     log.start();
+#ifdef MENU_FPS_AUTO_UPDATE
+    // A new release may add an exact profile for a currently unsupported build.
+    for (const auto& profile : builds) {
+        if (_wcsicmp(leaf + 1, profile.exe.data()) == 0) {
+            updates::start(self);
+            break;
+        }
+    }
+#endif
     const char* reason = nullptr;
     const Runtime* rt = identify(host, leaf + 1, &reason);
     if (!rt) {

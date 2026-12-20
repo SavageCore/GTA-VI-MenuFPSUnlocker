@@ -28,11 +28,35 @@ The log compares an unscaled, minimum-step-limited engine timer against elapsed 
 
 One resident copy handles requests during optional ViceHook reloads. Each load registers a new unload callback after the previous registration is consumed. Separate stop and request events handle rapid reloads and temporary copies. Restart the host after updating the plugin. The worker keeps the log open and flushes complete lines. The summary tool reads it while the game runs and clears old results after a failed launch.
 
+## GitHub updates
+
+The normal worker starts one background check for a known runtime executable name, even if its exact profile is missing. The update thread holds its own module reference and runs outside the frame callback and loader lock. The standard installation is `mods/MenuFPSUnlocker.asi` beside the runtime. If a loader uses a temporary copy, its bytes must match the installed file. A missing, changed or inaccessible installation skips the update.
+
+The thread reads the latest stable release from `api.github.com/repos/davidbelesp/GTA-VI-MenuFPSUnlocker/releases/latest`. It compares the numeric components of strict `vX.Y.Z` tags, requires the expected public GitHub URL and allows one HTTPS redirect to GitHub's release asset hosts. The ZIP is limited to 8 MiB and 64 entries. The updater checks the compressed bytes against the SHA-256 digest in the API response before reading two root entries into memory. It checks the ASI checksum, x64 DLL headers, plugin name and embedded version. It never writes paths supplied by the ZIP or loads the downloaded file into the current session.
+
+The installer writes and flushes a temporary file in `mods`, checks it against the verified bytes, rechecks the existing ASI and opt-out marker, then calls Windows `ReplaceFileW` with a backup. A successful update takes effect at the next launch. A failed check is logged independently of the frame timing log. Disable updates before manual rollback. The GitHub account and release infrastructure are trusted for authenticity. There is no separate publisher signature.
+
+## Release packaging
+
+1. Add and test the exact profiles. Increment `project(... VERSION X.Y.Z ...)` in `CMakeLists.txt` and update the compatibility table.
+2. Configure and test the default unlock build as described in the README. Run the following commands from the repository root, substituting the version being prepared.
+
+```powershell
+cmake --build build/release --config Release --target package_update
+build/release/Release/update_tests.exe --verify build/release/packages/Release/MenuFPSUnlocker-v0.1.4-win64.zip
+```
+
+3. Use a matching stable release tag such as `v0.1.4` and attach the generated `MenuFPSUnlocker-v0.1.4-win64.zip` to that GitHub release. The packaging target runs locally and never publishes. GitHub must report the release as latest and provide its ZIP digest. Publish a higher version for corrections, since clients skip equal and older versions.
+
+The ZIP contains the ASI and a root `SHA256SUMS.txt` with one lowercase SHA-256 digest, two spaces and `MenuFPSUnlocker.asi`. The plugin is limited to 4 MiB. Keep the versioned startup message and `ViceHookOnLoad` export for compatibility with existing updaters. The miniz license is embedded in the binary and included in the ZIP.
+
 ## Validation
 
 The default tests use synthetic UI states, simulated waits, a private callback table and an unsupported test host. They require no game or third-party files. Coverage includes 50 menu cycles, 100,000 map waits and 100 callback installation and restoration cycles. Each profile is tested for correct selection with a synthetic digest and rejection of changed image headers, unreadable memory, mismatched build markers where present, changes to each device entry and changes to the frame wait function.
 
 Timing tests model 24–240 FPS, conflicting writes, restoration and the speed guard. A test-only loader exercises the compiled ASI with repeated callbacks and temporary modules on an unsupported host. It checks notifications and registration without loading the game. Never install the files under `loader-tests`. The Windows workflow builds and tests both variants without publishing artifacts.
+
+The updater test generates local ZIP fixtures and exercises version ordering, invalid metadata, corrupt packages, duplicate entries, offline mode, changed files, replacement of a mapped image and backup rotation. It makes no network requests. Run `build/release/Release/update_tests.exe --probe` separately to fetch and verify the current public Windows release in memory without installing it.
 
 For additional local checks, run `menu_tests.exe` with the game image path followed by one or more runtime executable paths in any order. Keep the original runtime filenames. The tests use read-only, non-executable mappings. The layout test makes a private memory copy of just the regions it checks. It verifies that a missing game region or a change to any individual byte of the game digest input prevents activation. The runtime test checks the relocated device table and the actual wait digest, then changes bytes at the start, middle and end of the function to verify rejection.
 
