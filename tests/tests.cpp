@@ -145,7 +145,7 @@ void timing() {
     DWORD ticks = 0;
     const TimerFields fields{&minimum, &lower, &policyFlag, &ticks};
     MenuClock clock;
-    for (float cap : {20.f, 30.f, 40.f, 60.f}) {
+    for (float cap : {20.f, 30.f, 40.f, 60.f, 1000.f}) {
         const auto initial = std::bit_cast<LONG>(1.f / cap);
         minimum = initial;
         for (int fps : {24, 30, 45, 60, 75, 120, 144, 240}) {

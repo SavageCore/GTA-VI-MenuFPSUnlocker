@@ -164,7 +164,8 @@ bool MenuClock::enter(TimerFields timer) noexcept {
         } else if (policy == 0) {
             return true; // The timer already uses only the engine's lower bound.
         } else {
-            for (float fps : {20.f, 30.f, 40.f, 60.f}) {
+            // 1000 is the 1 ms step of LARP More Better's unlimited frame rate.
+            for (float fps : {20.f, 30.f, 40.f, 60.f, 1000.f}) {
                 if (value == std::bit_cast<LONG>(1.f / fps) &&
                     InterlockedCompareExchange(timer.minimum, elapsedFloor, value) == value) {
                     previous_ = value;

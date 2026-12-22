@@ -206,8 +206,9 @@ DWORD WINAPI worker(void*) noexcept {
             const unsigned state = current.load();
             if (!warned && refused.load()) {
                 log.line("Using stock pacing: unexpected timer or competing timing change. "
-                         "minimum_ms=%.4f lower_ms=%.4f policy=%u",
+                         "minimum_ms=%.4f minimum_bits=0x%08lx lower_ms=%.4f policy=%u",
                          std::bit_cast<float>(static_cast<LONG>(*timer.minimum)) * 1000.,
+                         static_cast<unsigned long>(static_cast<std::uint32_t>(*timer.minimum)),
                          std::bit_cast<float>(static_cast<LONG>(*timer.lowerBound)) * 1000.,
                          unsigned(*timer.useMinimum));
                 warned = true;
