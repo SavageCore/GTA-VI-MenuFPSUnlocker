@@ -2,7 +2,7 @@
 
 A Windows x64 ASI plugin for the pause menu, its tabs and the full-screen map in Grand Theft Auto VI 1.0.2.1. It removes the blocking frame wait on these screens. It sets no FPS target and leaves gameplay timing, VSync and frame generation settings alone.
 
-**New in v0.1.4** — Adds exact profiles for Tequila 0.4.1–0.4.3 and 0.5.0 and VODKA 0.8.0–0.8.1. [GitHub release updates](#automatic-updates) are enabled by default. You can turn them off before the first launch.
+**New in v0.1.5** — Adds exact profiles for LARP More Better 0.8.1 (`larp.exe` and `larp-znver5.exe`). [GitHub release updates](#automatic-updates) are enabled by default. You can turn them off before the first launch.
 
 The plugin keeps the animation and controller timing fix from v0.1.2. It temporarily lets the engine timer use elapsed time in the pause menu and map, then restores the previous minimum time step on exit.
 
@@ -10,27 +10,28 @@ This independent project is intended for offline single-player use with a lawful
 
 ## Launcher compatibility
 
-**Use the v0.1.4 build for Tequila 0.5.0 or VODKA 0.8.1.** If your launcher offers multiple runtimes, look up the one that starts the game. All rows require game build **1.0.2.1 (Series X)** and existing Windows x64 ASI support.
+**Use the v0.1.5 build for LARP More Better 0.8.1, Tequila 0.5.0 or VODKA 0.8.1.** If your launcher offers multiple runtimes, look up the one that starts the game. All rows require game build **1.0.2.1 (Series X)** and existing Windows x64 ASI support.
 
-| Launcher or runtime | Runtime version | v0.1.1 | v0.1.2 | v0.1.3 | v0.1.4 | Runtime executable |
-| --- | --- | :---: | :---: | :---: | :---: | --- |
-| Tequila | 0.5.0, 0.4.1–0.4.3 | — | — | — | Yes | `tequila.exe` |
-| Tequila | 0.4.0 | — | — | Yes | Yes | `tequila.exe` |
-| Tequila | 0.3.0 | Yes | Yes | Yes | Yes | `tequila.exe` |
-| Tequila | 0.3.0-pre, 0.2.0, 0.1.0 | — | — | Yes | Yes | `tequila.exe` |
-| VODKA | 0.8.0, 0.8.1 | — | — | — | Yes | `vodka.exe` |
-| VODKA | 0.7.7 | Yes | Yes | Yes | Yes | `vodka.exe` |
-| VODKA | 0.7.0–0.7.6, 0.6.0–0.6.3 | — | — | Yes | Yes | `vodka.exe` |
-| VODKA RDNA | 1.4.2-pre.4 | — | — | Yes | Yes | `vodka.exe` or `vodka-znver5.exe` |
-| VODKA GTX10 | 0.7.5-gtx10.1, 0.7.3-gtx10.1, 0.7.1-gtx10.1, 0.7.0-gtx10.1 | — | — | Yes | Yes | `vodka.exe` |
-| VODKA GTX10 | 0.6.3-gtx10.1, 0.6.0-gtx10.1, 0.5.5-gtx10.3, 0.5.5-gtx10.2 | — | — | Yes | Yes | `vodka.exe` |
-| GRAPPA | 1.0.0 | — | — | Yes | Yes | `grappa-core.exe` |
-| SandyPascal | 1.0.1, 1.0.0 | — | — | Yes | Yes | `vodka.exe` |
-| Bandaid | 0.0.4 | — | — | Yes | Yes | `larp.exe` |
-| Kestrel | 3.7.2 | — | — | Yes | Yes | `kestrel.exe` |
-| LimberDev | 2026.16.10.02 | — | — | Yes | Yes | `LimberDev.exe` |
-| LinkoArts | 0.48.34 | — | — | Yes | Yes | `LinkoArts-VI.exe` |
-| VIvid-8GB | 1.1.1 | — | — | Yes | Yes | `VIvid.exe` |
+| Launcher or runtime | Runtime version | v0.1.1 | v0.1.2 | v0.1.3 | v0.1.4 | v0.1.5 | Runtime executable |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | --- |
+| Tequila | 0.5.0, 0.4.1–0.4.3 | — | — | — | Yes | Yes | `tequila.exe` |
+| Tequila | 0.4.0 | — | — | Yes | Yes | Yes | `tequila.exe` |
+| Tequila | 0.3.0 | Yes | Yes | Yes | Yes | Yes | `tequila.exe` |
+| Tequila | 0.3.0-pre, 0.2.0, 0.1.0 | — | — | Yes | Yes | Yes | `tequila.exe` |
+| VODKA | 0.8.0, 0.8.1 | — | — | — | Yes | Yes | `vodka.exe` |
+| VODKA | 0.7.7 | Yes | Yes | Yes | Yes | Yes | `vodka.exe` |
+| VODKA | 0.7.0–0.7.6, 0.6.0–0.6.3 | — | — | Yes | Yes | Yes | `vodka.exe` |
+| VODKA RDNA | 1.4.2-pre.4 | — | — | Yes | Yes | Yes | `vodka.exe` or `vodka-znver5.exe` |
+| VODKA GTX10 | 0.7.5-gtx10.1, 0.7.3-gtx10.1, 0.7.1-gtx10.1, 0.7.0-gtx10.1 | — | — | Yes | Yes | Yes | `vodka.exe` |
+| VODKA GTX10 | 0.6.3-gtx10.1, 0.6.0-gtx10.1, 0.5.5-gtx10.3, 0.5.5-gtx10.2 | — | — | Yes | Yes | Yes | `vodka.exe` |
+| GRAPPA | 1.0.0 | — | — | Yes | Yes | Yes | `grappa-core.exe` |
+| SandyPascal | 1.0.1, 1.0.0 | — | — | Yes | Yes | Yes | `vodka.exe` |
+| Bandaid | 0.0.4 | — | — | Yes | Yes | Yes | `larp.exe` |
+| LARP More Better | 0.8.1 | — | — | — | — | Yes | `larp.exe` or `larp-znver5.exe` |
+| Kestrel | 3.7.2 | — | — | Yes | Yes | Yes | `kestrel.exe` |
+| LimberDev | 2026.16.10.02 | — | — | Yes | Yes | Yes | `LimberDev.exe` |
+| LinkoArts | 0.48.34 | — | — | Yes | Yes | Yes | `LinkoArts-VI.exe` |
+| VIvid-8GB | 1.1.1 | — | — | Yes | Yes | Yes | `VIvid.exe` |
 
 **Yes** means the mod has an exact profile. **—** means the version lacks support. The local Tequila 0.4.3 patch based on v0.1.3 is included in v0.1.4.
 
@@ -38,7 +39,7 @@ This independent project is intended for offline single-player use with a lawful
 
 An unrecognized build keeps stock frame pacing. Each new executable needs a verified profile in a mod release. The updater can still check for a release when a known runtime filename starts with an unsupported build. A frontend can work if it starts a supported runtime unchanged and loads the ASI.
 
-**Test coverage** — [In-game measurements](docs/benchmarks.md) cover earlier builds on Tequila 0.3.0 and 0.4.0. The six new v0.1.4 profiles passed offline executable checks. ViceHook 0.14.0 is optional.
+**Test coverage** — [In-game measurements](docs/benchmarks.md) cover earlier builds on Tequila 0.3.0 and 0.4.0. The six v0.1.4 profiles passed offline executable checks, as did the two new v0.1.5 LARP More Better profiles. ViceHook 0.14.0 is optional.
 
 <details>
 <summary>Build IDs for Tequila and VODKA across mod versions</summary>
